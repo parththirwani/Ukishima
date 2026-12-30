@@ -55,7 +55,7 @@ Voice starts with the desktop app’s current selection. Each machine remembers 
 
 Open **Keyboard shortcuts** in the Voice panel to assign each action separately. Setup replaces Omarchy’s Calendar shortcut on Super + Shift + C. Other occupied defaults get an extra modifier when available. Check the panel for the actual keys. The installer backs up `~/.config/hypr/bindings.lua` or `bindings.conf` before adding its include.
 
-The desktop app preloads on a private local display at login. A fresh call needs time to connect. Wait for **Listening**. The waveform shows local input on the default PipeWire microphone. Muting keeps the call connected for up to five minutes and may use Voice quota or keep Bluetooth audio in call mode. Hang up to release the mic immediately. Resuming keeps the same conversation. After hangup the next call starts a new chat in the selected destination.
+The desktop app preloads on a private local display at login. A fresh call needs time to connect. Wait for **Listening**. The waveform shows local input on the default PipeWire microphone. Muting keeps the call connected for up to five minutes and may use Voice quota or keep Bluetooth audio in call mode. Hang up to release the mic immediately. Resuming keeps the same conversation. After hangup, Ukishima closes the hidden desktop to release the conversation for editing in the regular app. It takes a few seconds to preload again. The next call starts a new chat in the selected destination.
 
 If startup stalls or the hidden app exits while connecting, Voice can restart it and retry once in the same project. Use **Hang up** or **Cancel** to stop a pending call. Repeated start presses while connecting are ignored. A lost live or muted call never reconnects automatically.
 

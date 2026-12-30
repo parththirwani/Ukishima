@@ -297,92 +297,90 @@ class Startup:
 def call(pending):
     destinations = Projects(root, run, controls, press)
     prepare()
-    while True:
-        destinations.select()
-        # No voice action has been sent to this replacement instance yet.
-        # A cancelled retry can leave it preloaded for the next call.
-        if pending.start is not None and stop.exists():
-            pending.start = None
-            mark("ended")
-        if pending.start is None:
-            mark("warm")
-            health = now() + 30
-            failures = 0
-            while True:
-                check_app(False)
-                if destinations.poll():
-                    with commands.locked():
-                        if not commands.project.exists():
-                            commands.selecting.unlink(missing_ok=True)
-                    continue
-                start = commands.take("0")
-                if start is not None:
-                    if not destinations.valid:
-                        mark("warm", detail="Choose a Voice project in the island.")
-                        continue
-                    pending.start = start
-                    pending.project = destinations.selected
-                    pending.retried = False
-                    mark("connecting", start)
-                    break
-                if now() >= health:
-                    failures = (
-                        0 if "Start new voice chat" in controls() else failures + 1
-                    )
-                    if failures >= 3:
-                        raise RuntimeError("Idle ChatGPT controls disappeared.")
-                    health = now() + (3 if failures else 30)
-                time.sleep(0.05)
-        check_app()
-        if not destinations.ready() or destinations.selected != pending.project:
-            raise RuntimeError("Voice project changed or unavailable.")
-        connect(pending.start)
-        start, pending.start = pending.start, None
-        listening(start)
-        expiry = None
-        check = now() + 0.75
-        missed = 0
-        while not stop.exists() and app.poll() is None:
-            if expiry is not None and now() >= expiry:
-                break
-            t = commands.take("1" if expiry is None else "2")
-            if t is not None:
-                set_muted(expiry is None)
-                if expiry is None:
-                    expiry = now() + STANDBY
-                    mark("standby", t)
-                else:
-                    expiry = None
-                    listening(t)
-                check = now() + 0.75
-            if now() >= check:
-                items = controls()
-                if expiry is not None and "Mute microphone" in items:
-                    break
-                missed = 0 if "Stop voice chat" in items else missed + 1
-                if missed >= 3:
-                    break
-                check = now() + 0.75
-            time.sleep(0.015)
-        check_app(False)
-        end = controls().get("Stop voice chat")
-        if end is not None:
-            press(end)
-        deadline = now() + 4
-        while True:
-            items = controls()
-            if "Stop voice chat" not in items and (
-                "Start voice chat" in items or "Start new voice chat" in items
-            ):
-                break
-            if now() > deadline:
-                raise RuntimeError(
-                    "Could not confirm hangup. Restarting the hidden app."
-                )
-            time.sleep(0.08)
+    destinations.select()
+    # No voice action has been sent to this replacement instance yet.
+    # A cancelled retry can leave it preloaded for the next call.
+    if pending.start is not None and stop.exists():
+        pending.start = None
         mark("ended")
-        notify("Voice ended")
-        prepare()
+    if pending.start is None:
+        mark("warm")
+        health = now() + 30
+        failures = 0
+        while True:
+            check_app(False)
+            if destinations.poll():
+                with commands.locked():
+                    if not commands.project.exists():
+                        commands.selecting.unlink(missing_ok=True)
+                continue
+            start = commands.take("0")
+            if start is not None:
+                if not destinations.valid:
+                    mark("warm", detail="Choose a Voice project in the island.")
+                    continue
+                pending.start = start
+                pending.project = destinations.selected
+                pending.retried = False
+                mark("connecting", start)
+                break
+            if now() >= health:
+                failures = 0 if "Start new voice chat" in controls() else failures + 1
+                if failures >= 3:
+                    raise RuntimeError("Idle ChatGPT controls disappeared.")
+                health = now() + (3 if failures else 30)
+            time.sleep(0.05)
+    check_app()
+    if not destinations.ready() or destinations.selected != pending.project:
+        raise RuntimeError("Voice project changed or unavailable.")
+    connect(pending.start)
+    start, pending.start = pending.start, None
+    listening(start)
+    expiry = None
+    check = now() + 0.75
+    missed = 0
+    while not stop.exists() and app.poll() is None:
+        if expiry is not None and now() >= expiry:
+            break
+        t = commands.take("1" if expiry is None else "2")
+        if t is not None:
+            set_muted(expiry is None)
+            if expiry is None:
+                expiry = now() + STANDBY
+                mark("standby", t)
+            else:
+                expiry = None
+                listening(t)
+            check = now() + 0.75
+        if now() >= check:
+            items = controls()
+            if expiry is not None and "Mute microphone" in items:
+                break
+            missed = 0 if "Stop voice chat" in items else missed + 1
+            if missed >= 3:
+                break
+            check = now() + 0.75
+        time.sleep(0.015)
+    check_app(False)
+    end = controls().get("Stop voice chat")
+    if end is not None:
+        press(end)
+    deadline = now() + 4
+    while True:
+        items = controls()
+        if "Stop voice chat" not in items and (
+            "Start voice chat" in items or "Start new voice chat" in items
+        ):
+            break
+        if now() > deadline:
+            raise RuntimeError("Could not confirm hangup. Restarting the hidden app.")
+        time.sleep(0.08)
+    mark("ended")
+    notify("Voice ended")
+    # Leave a blank composer for session restore, then return so shutdown()
+    # releases the writer. Otherwise the next preload reopens this thread.
+    prepare()
+    time.sleep(0.5)
 
 
 def shutdown():

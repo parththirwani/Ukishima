@@ -188,3 +188,33 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(self.cmd.send([]))
         self.cmd.send(["--project", "model", "GPT-A"])
         self.assertEqual(json.loads(self.cmd.project.read_text()), ["power", "Light"])
+
+    def test_hangup_returns_to_session_cleanup_instead_of_reusing_writer(self):
+        call = self.voice["call"]
+        pending = self.voice["Startup"]()
+        pending.start = 100
+        pending.project = "Work"
+        projects = Mock(selected="Work")
+        prepare = Mock()
+        stop_button = Mock()
+        with patch.dict(
+            call.__globals__,
+            Projects=Mock(return_value=projects),
+            prepare=prepare,
+            time=Mock(),
+            check_app=Mock(),
+            connect=Mock(),
+            listening=lambda _: self.cmd.send(["--end"]),
+            controls=Mock(
+                side_effect=[
+                    {"Stop voice chat": stop_button},
+                    {"Start voice chat": True},
+                ]
+            ),
+            mark=Mock(),
+            notify=Mock(),
+        ):
+            call(pending)
+        stop_button.do_action.assert_called_once_with(0)
+        self.assertEqual(prepare.call_count, 2)
+        self.assertIsNone(pending.start)
