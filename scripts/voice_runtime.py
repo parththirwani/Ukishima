@@ -55,7 +55,12 @@ class Commands:
                 return False
             if args[:1] == ["--project"]:
                 if phase == "warm" and not self.request.exists():
-                    if args[1:2] in (["select"], ["browse"]):
+                    if self.selecting.exists() and args[1:2] not in (
+                        ["trust"],
+                        ["cancel"],
+                    ):
+                        return False
+                    if args[1:2] in (["select"], ["browse"], ["model"]):
                         self.selecting.touch()
                     store(self.project, args[1:])
                 return False

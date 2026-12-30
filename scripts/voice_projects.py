@@ -7,6 +7,11 @@ import subprocess
 import time
 from pathlib import Path
 
+if __package__:
+    from .voice_models import Models
+else:
+    from voice_models import Models
+
 NO_PROJECT = "Don't work in a project"
 PREFIX = "Change project: "
 
@@ -58,6 +63,7 @@ def store(path, data):
 
 class Projects:
     def __init__(self, root, run, controls, press):
+        self.models = Models(controls, press)
         self.preference = root / "destination.json"
         self.request = run / "project-request.json"
         self.state = run / "destinations.json"
@@ -73,6 +79,8 @@ class Projects:
             self.state,
             {
                 "items": self.options,
+                "model": self.models.selected,
+                "models": self.models.options,
                 "selected": self.selected,
                 "valid": self.valid,
                 "message": message,
@@ -114,6 +122,7 @@ class Projects:
                 and current(c["project picker"]) == name
             )
         )
+        self.models.current(self.controls())
         self.selected = name
         if not self.preference.exists() or self.preference.read_text() != json.dumps(
             {"name": name}
@@ -267,7 +276,10 @@ class Projects:
         if not action:
             return False
         try:
-            if action == ["browse"]:
+            if action[0] == "model" and len(action) in (1, 2):
+                self.models.choose(*action[1:])
+                self.show()
+            elif action == ["browse"]:
                 self.add_folder()
             elif action == ["refresh"]:
                 self.select()

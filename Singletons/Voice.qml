@@ -11,8 +11,11 @@ Singleton {
     property var destination: ({items:[],valid:false,pending:false})
     readonly property string trustPath: destination.trust || ""
     property bool selecting: false
+    property bool modelRequest: false
+    readonly property bool modelPending: selecting && modelRequest
     function project(args) {
         if (phase!=="warm" || selecting) return
+        modelRequest = args[0] === "model"
         selecting = true
         projectProcess.command = [home+"/.local/bin/ukishima-voice","--project"].concat(args)
         projectProcess.running = true

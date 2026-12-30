@@ -8,6 +8,7 @@ PillSurface {
     mTop: 15; mLeft: 19; mRight: 19; mBottom: 15
     implicitHeight: body.implicitHeight
     property bool shortcutsOpen: false
+    property bool modelsOpen: false
     property bool picking: false
     function selectProject(name) {
         if (Voice.selecting) return
@@ -16,7 +17,7 @@ PillSurface {
     }
     Connections {
         target: Voice
-        function onBusyChanged() { if (Voice.busy) panel.picking=false }
+        function onBusyChanged() { if (Voice.busy) { panel.picking=false; panel.modelsOpen=false } }
         function onTrustPathChanged() { if (Voice.trustPath) panel.picking=false }
     }
     property int editing: -1
@@ -28,6 +29,7 @@ PillSurface {
     onOpenChanged: {
         editing = -1
         picking = false
+        modelsOpen = false
         shortcutsOpen = false
         if (open) Voice.configure([])
     }
@@ -130,7 +132,7 @@ PillSurface {
                 }
                 Label {
                     width: parent.width; textFormat: Text.PlainText
-                    text: Voice.selecting ? "Updating…" : Voice.destination.valid ? Voice.destination.selected || "No project" : "Choose a project"
+                    text: Voice.selecting && !Voice.modelPending ? "Updating…" : Voice.destination.valid ? Voice.destination.selected || "No project" : "Choose a project"
                     font.weight: Font.DemiBold
                 }
             }
@@ -143,9 +145,10 @@ PillSurface {
             }
             MouseArea {
                 id: choose; anchors.fill: parent; hoverEnabled: true
-                enabled: Voice.phase==="warm" && !Voice.destination.pending
+                enabled: Voice.phase==="warm" && !Voice.destination.pending && !Voice.selecting
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
+                    panel.modelsOpen = false
                     panel.picking = !panel.picking
                     panel.editing = -1
                     panel.shortcutsOpen = false
@@ -229,6 +232,86 @@ PillSurface {
                 onClicked: { panel.requestClose(); Voice.project(["browse"]) }
             }
         }
+        Rectangle {
+            visible: !panel.picking && !Voice.destination.pending && Voice.installed
+            width: parent.width; height: 40*panel.s; radius: 12*panel.s
+            color: Qt.alpha(Theme.cream, modelToggle.containsMouse ? .10 : .045)
+            border.color: panel.modelsOpen ? Qt.alpha(Theme.accent,.5) : Theme.hairSoft
+            Label {
+                x: 12*panel.s; height: parent.height; text: "GPT model"
+                color: Theme.subtle; font.pixelSize: 12*panel.s
+            }
+            Label {
+                x: 93*panel.s; width: parent.width-x-(Voice.busy ? 12 : 36)*panel.s
+                height: parent.height; horizontalAlignment: Text.AlignRight
+                text: Voice.modelPending ? "Updating…" : Voice.destination.model || (Voice.busy ? "ChatGPT" : "Choose model")
+                textFormat: Text.PlainText; font.weight: Font.DemiBold
+                color: panel.modelsOpen ? Theme.accent : Theme.cream
+            }
+            GlyphIcon {
+                visible: !Voice.busy
+                anchors.right: parent.right; anchors.rightMargin: 12*panel.s; anchors.verticalCenter: parent.verticalCenter
+                width: 15*panel.s; height: width; name: "chevron-down"; color: Theme.iconDim
+                rotation: panel.modelsOpen ? 180 : 0
+                Behavior on rotation { NumberAnimation { duration: Motion.fast } }
+            }
+            MouseArea {
+                id: modelToggle
+                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                enabled: Voice.phase==="warm" && !Voice.selecting
+                onClicked: {
+                    panel.modelsOpen = !panel.modelsOpen
+                    panel.shortcutsOpen = false
+                    panel.editing = -1
+                    if (panel.modelsOpen) Voice.project(["model"])
+                }
+            }
+        }
+        ListView {
+            id: modelChoices
+            visible: panel.modelsOpen && count>0
+            width: parent.width; height: Math.min(5,count)*36*panel.s
+            clip: true; boundsBehavior: Flickable.StopAtBounds
+            model: Voice.destination.models || []
+            onModelChanged: {
+                const selected = model.findIndex(m => m.name === Voice.destination.model)
+                if (selected>=0) positionViewAtIndex(selected,ListView.Contain)
+            }
+            delegate: Rectangle {
+                id: modelOption
+                required property var modelData
+                readonly property bool chosen: modelData.name===Voice.destination.model
+                width: modelChoices.width; height: 36*panel.s; radius: 9*panel.s
+                color: chosen ? Qt.alpha(Theme.accent,.12) : modelArea.containsMouse ? Theme.frameBg : "transparent"
+                opacity: modelData.enabled ? 1 : .45
+                Label {
+                    x: 12*panel.s; width: parent.width-50*panel.s; height: parent.height
+                    text: modelOption.modelData.name + (modelOption.modelData.enabled ? "" : "  ·  Unavailable")
+                    textFormat: Text.PlainText; color: modelOption.chosen ? Theme.accent : Theme.cream
+                }
+                GlyphIcon {
+                    visible: modelOption.chosen; name: "check"; color: Theme.accent
+                    anchors.right: parent.right; anchors.rightMargin: 12*panel.s; anchors.verticalCenter: parent.verticalCenter
+                    width: 15*panel.s; height: width
+                }
+                MouseArea {
+                    id: modelArea
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    enabled: modelOption.modelData.enabled && !Voice.selecting && Voice.phase==="warm"
+                    onClicked: {
+                        panel.modelsOpen = false
+                        if (!modelOption.chosen) Voice.project(["model",modelOption.modelData.name])
+                    }
+                }
+            }
+            Rectangle {
+                visible: modelChoices.count>5
+                width: 3*panel.s; radius: width/2; x: modelChoices.width-width
+                height: modelChoices.height*modelChoices.visibleArea.heightRatio
+                y: modelChoices.height*modelChoices.visibleArea.yPosition
+                color: Theme.hair
+            }
+        }
         Column {
             visible: !!Voice.destination.message && !Voice.busy
             width: parent.width; spacing: 8*panel.s
@@ -253,7 +336,7 @@ PillSurface {
             }
         }
         Rectangle {
-            visible: !panel.picking && !Voice.destination.pending
+            visible: !panel.picking && !panel.modelsOpen && !Voice.destination.pending
             width: parent.width; height: 74*panel.s; radius: 17*panel.s
             color: Qt.alpha(Voice.busy ? Voice.tint : Theme.cream, .06)
             border.width: 1; border.color: Voice.busy ? Qt.alpha(Voice.tint,.16) : Theme.hairSoft
@@ -273,7 +356,7 @@ PillSurface {
             }
         }
         Row {
-            visible: !panel.picking && !Voice.destination.pending
+            visible: !panel.picking && !panel.modelsOpen && !Voice.destination.pending
             width: parent.width; spacing: 8*panel.s
             Action {
                 width: hang.visible ? (parent.width-parent.spacing)/2 : parent.width
@@ -305,7 +388,7 @@ PillSurface {
             MouseArea {
                 id: reveal; anchors.fill: parent; anchors.margins: -5*panel.s; hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { panel.editing=-1; panel.picking=false; panel.shortcutsOpen=!panel.shortcutsOpen }
+                onClicked: { panel.editing=-1; panel.picking=false; panel.modelsOpen=false; panel.shortcutsOpen=!panel.shortcutsOpen }
             }
         }
         Column {

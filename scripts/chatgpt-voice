@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 
+from voice_models import picker_name
 from voice_projects import NO_PROJECT, Projects, project_name
 from voice_runtime import Commands, Readiness, now
 
@@ -118,11 +119,30 @@ def read_controls():
         ctx.iteration(False)
 
     options = {}
+    models = []
 
-    def walk(node, project_list=False, trust=False):
+    def walk(node, project_list=False, trust=False, model_menu=False):
         if node is None:
             return
         role = node.get_role_name()
+        if role == "menu" and picker_name(node.get_name() or ""):
+            model_menu = True
+            yield "model menu", node
+        if model_menu and role == "menu item" and node.get_name() == "Select model":
+            yield "Select model", node
+        if model_menu and role == "radio menu item":
+            states = node.get_state_set()
+            name = node.get_name() or ""
+            if name.startswith("Default "):
+                name = "Default"
+            description = (node.get_description() or "").lower()
+            enabled = states.contains(Atspi.StateType.ENABLED) and not any(
+                word in description
+                for word in ("locked", "limit reached", "unavailable")
+            )
+            models.append(
+                (name, node, enabled, states.contains(Atspi.StateType.CHECKED))
+            )
         if role == "static" and node.get_name() == "Starting voice chat":
             yield "Starting voice chat", node
         if role == "list box" and node.get_name() == "Suggestions":
@@ -147,6 +167,8 @@ def read_controls():
                 options.setdefault(name, []).append(node)
         elif role in ("button", "toggle button", "push button"):
             name = node.get_name() or ""
+            if picker_name(name):
+                yield "model picker", node
             if name.startswith("Change project: ") or name == "Choose project":
                 yield "project picker", node
             if name.startswith("Remove "):
@@ -166,7 +188,7 @@ def read_controls():
                 yield name, node
         elif role not in ("static", "paragraph", "link", "menu bar", "entry"):
             for child in node:
-                yield from walk(child, project_list, trust)
+                yield from walk(child, project_list, trust, model_menu)
 
     for a in Atspi.get_desktop(0):
         if a is not None and a.get_process_id() == app.pid:
@@ -178,6 +200,7 @@ def read_controls():
                     if portal and "portal" in (portal.get_name() or "").lower()
                     for win in portal
                 )
+            items["models"] = models
             items["options"] = options
             return items
     return {}

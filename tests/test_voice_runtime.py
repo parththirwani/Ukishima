@@ -160,3 +160,20 @@ class RuntimeTests(unittest.TestCase):
             track(Mock(stdout=[b"realtime_session_started"]), old)
         old.set.assert_called_once()
         new.set.assert_not_called()
+
+    def test_model_selection_and_call_are_mutually_exclusive(self):
+        self.cmd.send(["--project", "model", "GPT-A"])
+        self.assertFalse(self.cmd.send([]))
+        self.cmd.send(["--project", "select", "other"])
+        self.assertEqual(json.loads(self.cmd.project.read_text()), ["model", "GPT-A"])
+        self.cmd.project.unlink()
+        self.cmd.mark("loading")
+        self.cmd.mark("warm")
+        self.cmd.send([])
+        self.cmd.send(["--project", "model", "GPT-B"])
+        self.assertFalse(self.cmd.project.exists())
+        self.cmd.take("0")
+        for phase in ("connecting", "listening", "standby"):
+            self.cmd.mark(phase)
+            self.cmd.send(["--project", "model", "GPT-B"])
+            self.assertFalse(self.cmd.project.exists())
