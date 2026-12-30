@@ -7,7 +7,7 @@ INSTALL_ROOT="${HOME}/.local/share/quickshell/ukishima"
 if [ -d "$INSTALL_ROOT" ]; then
   printf '\033[1;33mUkishima is already installed at %s\033[0m\n' "$INSTALL_ROOT"
   printf 'Pulling latest changes...\n'
-  origin=$(git -C "$INSTALL_ROOT" remote get-url origin)
+  origin=$(git -C "$INSTALL_ROOT" config --get remote.origin.url)
   case "$origin" in
     *github.com[:/]parththirwani/Ukishima|*github.com[:/]parththirwani/Ukishima.git)
       git -C "$INSTALL_ROOT" pull --ff-only origin master ;;
