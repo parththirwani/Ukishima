@@ -288,6 +288,7 @@ ShellRoot {
 
     IpcHandler {
         target: "ukishima"
+        function voice(mon: string): void { root.toggleSurface(mon, "voice"); }
         function mixer(mon: string): void { root.toggleSurface(mon, "mixer"); }
         function calendar(mon: string): void { root.toggleSurface(mon, "calendar"); }
         function launcher(mon: string): void { root.toggleSurface(mon, "launcher"); }

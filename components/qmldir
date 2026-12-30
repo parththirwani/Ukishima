@@ -30,3 +30,5 @@ VFader VFader.qml
 WheelScroller WheelScroller.qml
 WifiGlyph WifiGlyph.qml
 Workspaces Workspaces.qml
+
+VoiceWave VoiceWave.qml

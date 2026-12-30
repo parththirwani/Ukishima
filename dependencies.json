@@ -106,6 +106,12 @@
 
   "optional": [
     {
+      "id": "chatgpt-voice",
+      "check": { "bins": ["chatgpt", "Xvfb", "xauth", "xdotool", "wpctl", "xdg-terminal-exec"] },
+      "pkg": ["chatgpt-bin", "xorg-server-xvfb", "xorg-xauth", "xdotool", "python-gobject", "at-spi2-core", "wireplumber", "xdg-terminal-exec"],
+      "why": "ChatGPT Voice in the island. Use Set up Voice to configure OpenAI's signed Arch repository and Python AT-SPI bindings."
+    },
+    {
       "id": "gpu-screen-recorder",
       "check": { "bin": "gpu-screen-recorder" },
       "pkg": ["gpu-screen-recorder"],

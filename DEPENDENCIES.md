@@ -31,6 +31,7 @@ ones you actually want.
 
 | Package | Adds |
 | --- | --- |
+| `chatgpt-bin` (OpenAI Arch repository), `xorg-server-xvfb`, `xorg-xauth`, `xdotool`, `python-gobject`, `at-spi2-core`, `wireplumber`, `xdg-terminal-exec` | Background ChatGPT Voice. Use **Set up Voice** inside the island for guided installation. Requires systemd user services, Hyprland and the Quickshell PipeWire module. |
 | `gpu-screen-recorder` | the screen-recording backend — recording is disabled without it |
 | `mpvpaper` | animated / video wallpapers |
 | `matugen` | Material base16 palettes (always-dark terminal theme, dynamic wallpaper palette) |

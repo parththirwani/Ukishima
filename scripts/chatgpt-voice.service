@@ -1,0 +1,15 @@
+[Unit]
+Description=Preload ChatGPT desktop for background voice
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/ukishima-voice --session
+Restart=on-failure
+RestartPreventExitStatus=78
+RestartSec=4
+UMask=0077
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

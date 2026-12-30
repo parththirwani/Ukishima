@@ -8,6 +8,17 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 echo "Removing Ukishima..."
 
+# Remove only the managed Voice include and services from this checkout.
+root="$SHARE/quickshell/ukishima"
+if [[ -x "$root/scripts/setup-voice.sh" ]]; then
+  "$root/scripts/setup-voice.sh" --remove
+fi
+if [[ -f "$root/scripts/ukishima.service" ]] && cmp -s "$root/scripts/ukishima.service" "$CONF/systemd/user/ukishima.service"; then
+  systemctl --user disable --now ukishima.service
+  rm -f "$CONF/systemd/user/ukishima.service"
+  systemctl --user daemon-reload
+fi
+
 # Stop a running instance (qs / quickshell started with the ukishima config).
 pkill -f "[q]s .*[Uu]kishima" 2>/dev/null || true
 pkill -f "[q]uickshell .*[Uu]kishima" 2>/dev/null || true
@@ -44,7 +55,7 @@ rm -rf "$CACHE/ukishima-wp-thumbs"
 rm -rf "$CACHE/cliphist-thumbs"
 rm -rf "$CACHE/pill"
 
-# Note: this script never edits your Hyprland config. The auto-launch line and
+# The optional manual auto-launch line and
 # the SUPER keybinds were added by you, so remove them yourself:
 echo "Ukishima removed."
 echo "Remove the exec-once auto-launch line and the SUPER keybinds from your Hyprland config."

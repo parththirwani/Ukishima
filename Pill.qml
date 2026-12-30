@@ -218,7 +218,7 @@ Item {
      * getting involved, so the pill must let them finish and then retract on
      * its own — transients hold the pill up, but they leave no latch behind.
      */
-    readonly property bool transientLive: toastActive || quickChoosing || quickCounting
+    readonly property bool transientLive: Voice.shown || toastActive || quickChoosing || quickCounting
 
     /**
      * True when the pill should retract off the top edge: auto-hide is on and
@@ -429,6 +429,7 @@ Item {
         wifi:      { size: () => Qt.size(wifiW, surfaceItem("wifi").implicitHeight + 26 * s), ame: () => surfaceItem("wifi") },
         bt:        { size: () => Qt.size(btW, surfaceItem("bt").implicitHeight + 26 * s), ame: () => surfaceItem("bt") },
         battery:   { size: () => Qt.size(batteryW, surfaceItem("battery").implicitHeight + 26 * s), ame: () => surfaceItem("battery") },
+        voice: { size: () => Qt.size(366*s, surfaceItem("voice").implicitHeight+30*s), ame: () => surfaceItem("voice") },
         recorder:  { size: () => Qt.size(recorderW, surfaceItem("recorder").implicitHeight + 33 * s), ame: () => surfaceItem("recorder") },
         sysmon:    { size: () => Qt.size(sysmonW, surfaceItem("sysmon").implicitHeight + 33 * s), ame: () => surfaceItem("sysmon") },
         appearance: { size: () => Qt.size(settingsW, surfaceItem("appearance").implicitHeight + 29 * s), ame: () => surfaceItem("appearance") },
@@ -467,6 +468,7 @@ Item {
         wifi:       () => ldWifi,
         bt:         () => ldBt,
         battery:    () => ldBattery,
+        voice:      () => ldVoice,
         recorder:   () => ldRecorder,
         sysmon:     () => ldSysmon,
         appearance: () => ldAppearance,
@@ -940,7 +942,7 @@ Item {
     /**
      * The pill's resting size for the current display mode.
      */
-    readonly property size restSize: stripBar
+    readonly property size restSize: Voice.shown ? Qt.size(Math.max(184*s, callRow.implicitWidth+36*s), restH) : stripBar
         ? Qt.size(Math.max(restW, stripFaceW), restH)
         : Qt.size(Math.max(restW, restRow.implicitWidth + 36 * s), restH)
 
@@ -1225,7 +1227,7 @@ Item {
 
     onHoveredChanged: {
         if (hovered && pill.mode !== "game") {
-            if (!Flags.autoHide && Flags.expandTo === "media" && pill.hasMedia
+            if (!Voice.shown && !Flags.autoHide && Flags.expandTo === "media" && pill.hasMedia
                 && !pill.surfaceOpen && !pill.dragActive
                 && !quickChoosing && !quickCounting
                 && bootSettled && !toastActive) {
@@ -1805,7 +1807,7 @@ Item {
     Item {
         id: rest
         anchors.fill: parent
-        opacity: (pill.expanded || pill.dragActive || pill.mode === "game" || pill.mode === "toast" || pill.mode === "quickChoose" || pill.mode === "quickCount") ? 0 : Math.pow(pill.morphCloseness, 1.5)
+        opacity: (Voice.shown || pill.expanded || pill.dragActive || pill.mode === "game" || pill.mode === "toast" || pill.mode === "quickChoose" || pill.mode === "quickCount") ? 0 : Math.pow(pill.morphCloseness, 1.5)
         visible: opacity > 0.01
         Behavior on opacity { NumberAnimation { duration: pill.mode === "rest" ? Motion.fast : Math.round(260 * Motion.mult) } }
 
@@ -2232,6 +2234,58 @@ Item {
         }
     }
 
+    Row {
+        id: callRow
+        anchors.centerIn: parent
+        spacing: 10*pill.s
+        visible: opacity>0.01
+        opacity: Voice.shown && pill.mode==="rest" ? pill.morphCloseness : 0
+        Behavior on opacity { NumberAnimation { duration: Motion.fast } }
+        Item {
+            width: 20*pill.s; height: width; anchors.verticalCenter: parent.verticalCenter
+            Rectangle {
+                id: voiceHalo
+                anchors.centerIn: parent
+                width: 22*pill.s; height: width; radius: width/2
+                color: Qt.alpha(Voice.tint, .15)
+                border.color: Qt.alpha(Voice.tint, .4)
+                opacity: 0
+                ParallelAnimation {
+                    id: arrival
+                    NumberAnimation { target: voiceHalo; property: "scale"; from: .55; to: 1.6; duration: 720; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: voiceHalo; property: "opacity"; from: 1; to: 0; duration: 720; easing.type: Easing.InQuad }
+                }
+                Connections {
+                    target: Voice
+                    function onPhaseChanged() { if (Voice.live || Voice.paused) arrival.restart() }
+                }
+            }
+            GlyphIcon {
+                anchors.centerIn: parent; width: 16*pill.s; height: width
+                name: Voice.muted || Voice.paused ? "mic-off" : Voice.live ? "mic" : "waves"
+                color: Voice.tint
+                scale: Voice.live && !Voice.muted ? 1 + (Voice.history[0] || 0)*.18 : 1
+                Behavior on scale { NumberAnimation { duration: 80 } }
+            }
+        }
+        Text {
+            text: Voice.title; color: Theme.cream; font.family: Theme.font
+            font.pixelSize: 12*pill.s; font.weight: Font.DemiBold
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        VoiceWave {
+            visible: Voice.connecting || (Voice.live && !Voice.muted)
+            width: 66*pill.s; height: 22*pill.s; s: pill.s
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Text {
+            visible: Voice.live || Voice.paused
+            text: Voice.clock; color: Voice.paused ? Voice.tint : Theme.iconDim
+            font.family: Theme.font; font.pixelSize: 12*pill.s; font.features: ({"tnum":1})
+            anchors.verticalCenter: parent.verticalCenter
+        }
+    }
+
     KbLayout {
         id: kbLayout
     }
@@ -2331,6 +2385,45 @@ Item {
                 color: Theme.hair
             }
 
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6*pill.s
+                enabled: hover.live
+                Rectangle {
+                    width: (Voice.busy ? 75 : 32)*pill.s; height: 32*pill.s; radius: height/2
+                    color: Qt.alpha(Voice.busy ? Voice.tint : Theme.cream, voiceArea.containsMouse ? .18 : .075)
+                    GlyphIcon {
+                        anchors.centerIn: parent; width: 18*pill.s; height: width
+                        visible: !Voice.busy; name: "waves"; color: voiceArea.containsMouse ? Theme.accent : Theme.cream
+                    }
+                    VoiceWave {
+                        visible: Voice.busy && !Voice.paused && !Voice.muted
+                        s: pill.s; width: 54*pill.s; height: 22*pill.s; anchors.centerIn: parent
+                    }
+                    Text {
+                        visible: Voice.paused || Voice.muted
+                        anchors.centerIn: parent; font.family: Theme.font; font.pixelSize: 12*pill.s
+                        text: Voice.title; color: Voice.tint
+                    }
+                    MouseArea {
+                        id: voiceArea; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; hoverEnabled: true
+                        onClicked: pill.requestSurface("voice")
+                    }
+                    Tooltip { s: pill.s; title: "ChatGPT Voice"; desc: "Call controls and shortcuts"; show: voiceArea.containsMouse; placement: "below" }
+                }
+                IconChip {
+                    visible: Voice.live || Voice.paused; s: pill.s; width: 30*s; height: width
+                    anchors.verticalCenter: parent.verticalCenter; glyphSize: 17*s
+                    glyph: Voice.live ? "mic-off" : "mic"; tooltipTitle: Voice.live ? "Mute" : "Resume"
+                    onClicked: Voice.command(false)
+                }
+                Rectangle {
+                    visible: Voice.busy; color: Qt.alpha("#ff7178",hangArea.containsMouse ? .29 : .14)
+                    width: 30*pill.s; height: width; radius: width/2; anchors.verticalCenter: parent.verticalCenter
+                    GlyphIcon { name: "phone"; rotation: 135; width: 15*pill.s; height: width; color: "#ff7178"; anchors.centerIn: parent }
+                    MouseArea { id: hangArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Voice.command(true) }
+                }
+            }
             Row {
                 id: statusRow
                 anchors.verticalCenter: parent.verticalCenter
@@ -2984,6 +3077,18 @@ sourceComponent: Media {
         sourceComponent: BatterySurface {
             s: pill.s
             open: pill.batteryOpen
+            morphCloseness: pill.morphCloseness
+            onRequestClose: pill.requestClose()
+        }
+    }
+
+    Loader {
+        id: ldVoice
+        active: false
+        anchors.fill: parent
+        sourceComponent: VoiceSurface {
+            s: pill.s
+            open: pill.surface === "voice"
             morphCloseness: pill.morphCloseness
             onRequestClose: pill.requestClose()
         }
