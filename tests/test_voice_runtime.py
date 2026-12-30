@@ -177,3 +177,14 @@ class RuntimeTests(unittest.TestCase):
             self.cmd.mark(phase)
             self.cmd.send(["--project", "model", "GPT-B"])
             self.assertFalse(self.cmd.project.exists())
+
+    def test_power_changes_exclude_calls_and_model_changes(self):
+        for phase in ("connecting", "listening", "standby"):
+            self.cmd.mark(phase)
+            self.cmd.send(["--project", "power", "Max"])
+            self.assertFalse(self.cmd.project.exists())
+        self.cmd.mark("warm")
+        self.cmd.send(["--project", "power", "Light"])
+        self.assertFalse(self.cmd.send([]))
+        self.cmd.send(["--project", "model", "GPT-A"])
+        self.assertEqual(json.loads(self.cmd.project.read_text()), ["power", "Light"])

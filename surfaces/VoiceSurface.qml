@@ -132,7 +132,7 @@ PillSurface {
                 }
                 Label {
                     width: parent.width; textFormat: Text.PlainText
-                    text: Voice.selecting && !Voice.modelPending ? "Updating…" : Voice.destination.valid ? Voice.destination.selected || "No project" : "Choose a project"
+                    text: Voice.selecting && !Voice.modelPending && !Voice.powerPending ? "Updating…" : Voice.destination.valid ? Voice.destination.selected || "No project" : "Choose a project"
                     font.weight: Font.DemiBold
                 }
             }
@@ -310,6 +310,47 @@ PillSurface {
                 height: modelChoices.height*modelChoices.visibleArea.heightRatio
                 y: modelChoices.height*modelChoices.visibleArea.yPosition
                 color: Theme.hair
+            }
+        }
+        Column {
+            visible: !panel.picking && !panel.modelsOpen && !Voice.destination.pending && !!Voice.destination.power
+            width: parent.width; spacing: 6*panel.s
+            Label {
+                width: parent.width; color: Theme.subtle; font.pixelSize: 11*panel.s
+                text: Voice.powerPending ? "Setting power to " + Voice.requestedPower + "…" : "Power"
+            }
+            Rectangle {
+                width: parent.width; height: 34*panel.s; radius: 11*panel.s
+                color: Qt.alpha(Theme.cream,.045); border.color: Theme.hairSoft
+                Row {
+                    anchors.fill: parent; anchors.margins: 3*panel.s
+                    Repeater {
+                        id: powerLevels
+                        model: Voice.destination.levels || []
+                        delegate: Rectangle {
+                            id: level
+                            required property string modelData
+                            readonly property bool selected: modelData === Voice.destination.power
+                            width: parent.width / Math.max(1,powerLevels.count); height: parent.height
+                            radius: 8*panel.s
+                            color: selected ? Qt.alpha(Theme.accent,.18) : levelArea.containsMouse ? Qt.alpha(Theme.cream,.09) : "transparent"
+                            Behavior on color { ColorAnimation { duration: Motion.fast } }
+                            Label {
+                                anchors.centerIn: parent
+                                text: level.modelData; font.pixelSize: 11*panel.s
+                                font.weight: level.selected ? Font.DemiBold : Font.Medium
+                                color: level.selected ? Theme.accent : Theme.cream
+                                opacity: level.selected || levelArea.enabled ? 1 : .5
+                            }
+                            MouseArea {
+                                id: levelArea; anchors.fill: parent; hoverEnabled: true
+                                enabled: Voice.phase==="warm" && !Voice.selecting && !level.selected
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: Voice.project(["power",level.modelData])
+                            }
+                        }
+                    }
+                }
             }
         }
         Column {

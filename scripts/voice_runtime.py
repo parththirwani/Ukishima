@@ -60,7 +60,7 @@ class Commands:
                         ["cancel"],
                     ):
                         return False
-                    if args[1:2] in (["select"], ["browse"], ["model"]):
+                    if args[1:2] in (["select"], ["browse"], ["model"], ["power"]):
                         self.selecting.touch()
                     store(self.project, args[1:])
                 return False

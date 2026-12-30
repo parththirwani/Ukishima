@@ -1,6 +1,14 @@
 """Use the desktop composer's model picker. ChatGPT owns the available choices."""
 
+import subprocess
 import time
+
+POWER_LEVELS = ("Light", "Medium", "High", "Extra High", "Max")
+
+
+def power_label(items):
+    picker = items.get("model picker")
+    return picker.get_name().partition("\xa0")[2].strip() if picker else ""
 
 
 def model_label(name):
@@ -17,19 +25,21 @@ class Models:
         self.press = press
         self.selected = ""
         self.options = []
+        self.power = ""
 
     def current(self, items):
         if "model picker" in items:
+            self.power = power_label(items)
             self.selected = model_label(items["model picker"].get_name())
 
-    def wait(self, predicate):
+    def wait(self, predicate, message="ChatGPT didn’t confirm the model. Try again."):
         deadline = time.monotonic() + 2
         while time.monotonic() < deadline:
             items = self.controls()
             if predicate(items):
                 return items
             time.sleep(0.06)
-        raise ValueError("ChatGPT didn’t confirm the model. Try again.")
+        raise ValueError(message)
 
     def menu(self):
         items = self.wait(lambda c: "model picker" in c)
@@ -75,3 +85,57 @@ class Models:
                 raise ValueError("ChatGPT didn’t switch models. Choose another model.")
         finally:
             self.close()
+
+    def set_power(self, target):
+        if target not in POWER_LEVELS:
+            raise ValueError("Unknown power level.")
+        error = "ChatGPT didn’t confirm this power level."
+        try:
+            items = self.wait(lambda c: "model picker" in c, error)
+            picker = items["model picker"]
+            model = model_label(picker.get_name())
+            if power_label(items) != target:
+                if "model menu" not in items:
+                    self.press(picker)
+                self.adjust_power(model, target, error)
+        finally:
+            self.close()
+            self.power = power_label(self.controls())
+        if self.power != target:
+            raise ValueError(error)
+
+    def adjust_power(self, model, target, error):
+        items = self.wait(
+            lambda c: "power control" in c, "Power unavailable for this model."
+        )
+        # Move only inside the private desktop menu. Read back each step
+        # because models can skip levels and Electron updates asynchronously.
+        initial = power_label(items)
+        if initial not in POWER_LEVELS:
+            raise ValueError(error)
+        index = POWER_LEVELS.index(target)
+        direction = 1 if index > POWER_LEVELS.index(initial) else -1
+        for _ in range(len(POWER_LEVELS)):
+            before = power_label(items)
+            if (
+                before not in POWER_LEVELS
+                or model_label(items["model picker"].get_name()) != model
+            ):
+                raise ValueError(error)
+            if before == target:
+                return
+            if (index - POWER_LEVELS.index(before)) * direction < 0:
+                raise ValueError("This model skips that power level.")
+            subprocess.run(
+                ["xdotool", "key", "Right" if direction > 0 else "Left"],
+                check=True,
+                timeout=1,
+            )
+            items = self.wait(
+                lambda c, previous=before: (
+                    "power control" in c
+                    and power_label(c) in POWER_LEVELS
+                    and power_label(c) != previous
+                ),
+                error,
+            )

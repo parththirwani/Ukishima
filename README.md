@@ -43,7 +43,8 @@ Rerun the installer to update. An unmodified upstream checkout can move to this 
 2. If ChatGPT is missing, setup offers the [official OpenAI Arch installer](https://developers.openai.com/codex/linux/linux-app). This installs a signed package repository and runs a **full system upgrade** with confirmation. Setup also offers the [Voice dependencies](DEPENDENCIES.md) through pacman.
 3. Sign in and complete onboarding when the desktop app opens. Quit the setup window with **Ctrl+Q**. The island shows **Ready** when the hidden desktop profile has loaded.
 4. In the Voice panel, open **Project for new chats**. Search by project name or local folder path, choose **No project**, or use **Choose a new folder…** to create a ChatGPT project from a folder. Review the exact path if ChatGPT asks for trust. Trust lets ChatGPT read, edit and execute files there. Pick only folders you trust.
-5. Between calls, open **GPT model** in the Voice panel. The island reads the models offered by your ChatGPT account and checks the selection in the desktop app. **Default** lets ChatGPT pick a model. Changing models may also change the power setting. ChatGPT controls which model handles real-time audio.
+5. Between calls, open **GPT model** in the Voice panel. The island reads the models offered by your ChatGPT account and checks the selection in the desktop app. **Default** lets ChatGPT pick a model. ChatGPT controls which model handles real-time audio.
+6. Choose **Power** below the model between calls. The highlighted level reflects the desktop composer. Changing models may reset power, and some models may skip levels.
 
 Voice starts with the desktop app’s current selection. Each machine remembers its own choice. End the call before changing projects. A renamed, missing or duplicate project must be reselected or renamed before calling. Folder paths are optional display hints from local ChatGPT metadata. Selection uses the desktop app’s project picker.
 

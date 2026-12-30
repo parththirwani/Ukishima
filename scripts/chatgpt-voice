@@ -130,6 +130,8 @@ def read_controls():
             yield "model menu", node
         if model_menu and role == "menu item" and node.get_name() == "Select model":
             yield "Select model", node
+        if model_menu and role == "menu item" and node.get_name() == "Power":
+            yield "power control", node
         if model_menu and role == "radio menu item":
             states = node.get_state_set()
             name = node.get_name() or ""

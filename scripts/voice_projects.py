@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 if __package__:
-    from .voice_models import Models
+    from .voice_models import POWER_LEVELS, Models
 else:
-    from voice_models import Models
+    from voice_models import POWER_LEVELS, Models
 
 NO_PROJECT = "Don't work in a project"
 PREFIX = "Change project: "
@@ -81,6 +81,8 @@ class Projects:
                 "items": self.options,
                 "model": self.models.selected,
                 "models": self.models.options,
+                "power": self.models.power,
+                "levels": POWER_LEVELS,
                 "selected": self.selected,
                 "valid": self.valid,
                 "message": message,
@@ -278,6 +280,9 @@ class Projects:
         try:
             if action[0] == "model" and len(action) in (1, 2):
                 self.models.choose(*action[1:])
+                self.show()
+            elif action[0] == "power" and len(action) == 2:
+                self.models.set_power(action[1])
                 self.show()
             elif action == ["browse"]:
                 self.add_folder()
