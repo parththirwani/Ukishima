@@ -252,9 +252,15 @@ class Projects:
     def take(self):
         if not self.request.exists():
             return None
-        data = json.loads(self.request.read_text())
-        self.request.unlink(missing_ok=True)
-        return data
+        claimed = self.request.with_suffix(".claimed")
+        try:
+            self.request.replace(claimed)
+        except FileNotFoundError:
+            return None
+        try:
+            return json.loads(claimed.read_text())
+        finally:
+            claimed.unlink(missing_ok=True)
 
     def poll(self):
         action = self.take()

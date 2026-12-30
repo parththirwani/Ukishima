@@ -36,7 +36,7 @@ Singleton {
             projectTimeout.stop()
         }
     }
-    readonly property bool needsSetup: !installed || phase === "setup" || phase === "error" || phase === "offline"
+    readonly property bool needsSetup: !installed || phase === "setup"
     property var event: ({state:"offline"})
     readonly property string phase: event.state
     readonly property bool live: phase === "listening"
@@ -47,7 +47,7 @@ Singleton {
     readonly property var mic: Pipewire.defaultAudioSource
     readonly property bool muted: live && (!mic || !mic.audio || mic.audio.muted)
     readonly property color tint: paused || muted || problem.running ? Theme.accent : (Theme.light ? "#16735b" : "#70dfbb")
-    readonly property string title: connecting ? "Connecting" : paused ? "Muted" : muted ? "Mic off" : live ? "Listening" : problem.running ? "Voice unavailable" : farewell.running ? "Call ended" : phase === "loading" ? "Preparing" : "ChatGPT Voice"
+    readonly property string title: connecting ? (event.detail || "Connecting") : paused ? "Muted" : muted ? "Mic off" : live ? "Listening" : problem.running ? "Call interrupted" : farewell.running ? "Call ended" : phase === "loading" ? "Preparing" : "ChatGPT Voice"
     property string error: ""
     property double now: Date.now()/1000
     readonly property int seconds: paused ? Math.max(0,Math.ceil(event.at + event.standby - now)) : Math.max(0,Math.floor(now - (event.started || now)))
@@ -109,7 +109,7 @@ Singleton {
             const next = JSON.parse(file.text())
             root.now = Date.now()/1000
             if (next.state === "setup") root.error = next.detail
-            if (next.state === "warm") { root.error = ""; choicesFile.reload() }
+            if (next.state === "warm") { root.error = next.detail || ""; choicesFile.reload() }
             if (next.state === "error") {
                 root.error = next.detail
                 problem.restart()

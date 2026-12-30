@@ -55,7 +55,9 @@ Open **Keyboard shortcuts** in the Voice panel to assign each action separately.
 
 The desktop app preloads on a private local display at login. A fresh call needs time to connect. Wait for **Listening**. The waveform shows local input on the default PipeWire microphone. Muting keeps the call connected for up to five minutes and may use Voice quota or keep Bluetooth audio in call mode. Hang up to release the mic immediately. Resuming keeps the same conversation. After hangup the next call starts a new chat in the selected destination.
 
-Voice requires the Linux ChatGPT desktop app with Voice enabled, an active AT-SPI session and a current Quickshell build for live peaks. It uses English accessibility labels and the desktop app’s session-start event. These can change between preview releases. No browser, API key, headset-specific driver or copied sign-in data is needed.
+If startup stalls or the hidden app exits while connecting, Voice can restart it and retry once in the same project. Use **Hang up** or **Cancel** to stop a pending call. Repeated start presses while connecting are ignored. A lost live or muted call never reconnects automatically.
+
+Voice requires the Linux ChatGPT desktop app with Voice enabled, an active AT-SPI session and a current Quickshell build for live peaks. It uses English accessibility labels and the desktop app’s session-start event. If the event is missing, stable in-call controls and a recording stream owned by the hidden app can confirm startup when `pactl` is available. Desktop controls can change between releases. No browser, API key, headset-specific driver or copied sign-in data is needed.
 
 If setup stalls, run `journalctl --user -u chatgpt-voice.service -n 30` and rerun setup. To remove only the Voice service and shortcuts, run `~/.local/share/quickshell/ukishima/scripts/setup-voice.sh --remove`. The ChatGPT app and its profile remain installed.
 

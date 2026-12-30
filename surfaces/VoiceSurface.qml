@@ -277,7 +277,7 @@ PillSurface {
             width: parent.width; spacing: 8*panel.s
             Action {
                 width: hang.visible ? (parent.width-parent.spacing)/2 : parent.width
-                enabled: Voice.needsSetup || Voice.busy || (!Voice.selecting && Voice.phase==="warm" && Voice.destination.valid===true)
+                enabled: Voice.needsSetup || Voice.busy || Voice.phase==="offline" || Voice.phase==="error" || (!Voice.selecting && Voice.phase==="warm" && Voice.destination.valid===true)
                 label: panel.primary
                 icon: Voice.connecting ? "close" : Voice.live ? "mic-off" : "mic"
                 base: Voice.busy ? Qt.alpha(Voice.tint,.16) : Theme.accent

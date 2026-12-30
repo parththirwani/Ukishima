@@ -1,24 +1,30 @@
 #!/usr/bin/python
 """Toggle a native ChatGPT voice call on a private, local X display."""
 
-import fcntl
 import json
 import os
 import secrets
 import shutil
+import signal
 import subprocess as sp
 import sys
 import threading
 import time
 from pathlib import Path
 
-from voice_projects import NO_PROJECT, Projects, project_name, store
+from voice_projects import NO_PROJECT, Projects, project_name
+from voice_runtime import Commands, Readiness, now
 
 root = Path.home() / ".local/share/chatgpt-voice"
 run = Path(os.environ["XDG_RUNTIME_DIR"]) / "chatgpt-voice"
 run.mkdir(mode=0o700, exist_ok=True)
-stop = run / "stop"
+commands = Commands(run)
+stop = commands.stop
 unit = "chatgpt-voice.service"
+
+
+class DesktopNotReady(Exception):
+    """Desktop startup stalled or the account needs sign-in."""
 
 
 class SetupRequired(Exception):
@@ -56,68 +62,28 @@ def publish(name, detail=""):
 
 
 started = 0
-request = run / "request"
-status = run / "status"
-connected = threading.Event()
 STANDBY = 300
 
 
-def toggle():
-    end = sys.argv[1:] == ["--end"]
-    with (run / "lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if sys.argv[1:2] == ["--keys"]:
-            current = status.read_text() if status.exists() else "offline"
-            # A shared chord may own any combination of start, mute and resume.
-            action = {"listening": "1", "standby": "2"}.get(current, "0")
-            if action not in sys.argv[2]:
-                return
-        stamp = run / "last-press"
-        now = time.monotonic()
-        if not end and stamp.exists() and now - float(stamp.read_text()) < 0.45:
-            return
-        stamp.write_text(str(now))
-        if end:
-            request.unlink(missing_ok=True)
-            stop.touch()
-            return
-        stop.unlink(missing_ok=True)
-        tmp = run / "next"
-        tmp.write_text(str(now))
-        tmp.replace(request)
-        sp.run(["systemctl", "--user", "start", "--no-block", unit], check=True)
-
-
-def take():
-    if not request.exists():
-        return None
-    t = float(request.read_text())
-    request.unlink(missing_ok=True)
-    return t if 0 <= time.monotonic() - t < 25 else None
-
-
-def track():
+def track(app, connected):
     # Keep only the native call-start signal. Discard app logs.
     for line in app.stdout:
         if b"realtime_session_started" in line:
             connected.set()
 
 
-def mark(name, since=None):
+def mark(name, since=None, detail=""):
     global started
     if name == "connecting":
         started = time.time()
-    status.write_text(name)
-    publish(name)
-    print(name, "" if since is None else f"{time.monotonic() - since:.3f}s", flush=True)
+    commands.mark(name)
+    publish(name, detail)
+    print(name, "" if since is None else f"{now() - since:.3f}s", flush=True)
 
 
 def listening(since):
     mark("listening", since)
-    muted = "[MUTED]" in sp.check_output(
-        ["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"], text=True
-    )
-    notify("System microphone muted" if muted else "Listening")
+    notify("Listening")
 
 
 class Finished(Exception):
@@ -125,6 +91,16 @@ class Finished(Exception):
 
 
 def controls():
+    # A wedged accessibility bus can hang inside native code. systemd restarts
+    # the daemon on SIGALRM. A claimed call is never replayed on that restart.
+    signal.alarm(12)
+    try:
+        return refreshed_controls()
+    finally:
+        signal.alarm(0)
+
+
+def refreshed_controls():
     # Electron replaces accessible elements as the call view loads.
     for _ in range(4):
         try:
@@ -136,7 +112,9 @@ def controls():
 
 def read_controls():
     ctx = GLib.MainContext.default()
-    while ctx.pending():
+    for _ in range(256):
+        if not ctx.pending():
+            break
         ctx.iteration(False)
 
     options = {}
@@ -145,6 +123,8 @@ def read_controls():
         if node is None:
             return
         role = node.get_role_name()
+        if role == "static" and node.get_name() == "Starting voice chat":
+            yield "Starting voice chat", node
         if role == "list box" and node.get_name() == "Suggestions":
             project_list = True
         if role == "dialog" and node.get_name() in (
@@ -203,25 +183,60 @@ def read_controls():
     return {}
 
 
-def wait_for(names, seconds, starting=False):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        if starting and (stop.exists() or take() is not None):
-            raise Finished
-        if app.poll() is not None:
-            raise RuntimeError("ChatGPT exited.")
+def check_app(cancellable=True):
+    if cancellable and stop.exists():
+        raise Finished
+    if app.poll() is not None:
+        raise RuntimeError(f"ChatGPT exited ({app.returncode}).")
+
+
+def wait_for(names, seconds, cancellable=False):
+    deadline = now() + seconds
+    while now() < deadline:
+        check_app(cancellable)
         items = controls()
         for name in names:
-            if name in items and (not starting or connected.is_set()):
+            if name in items:
                 return name, items[name]
-        time.sleep(0.035)
-    if not starting and names[0] in (
-        "New chat",
-        "Start new voice chat",
-        "project picker",
-    ):
-        raise SetupRequired("Open ChatGPT and complete sign-in, then retry setup.")
+        time.sleep(0.06)
+    if not cancellable:
+        raise DesktopNotReady("Open ChatGPT and complete sign-in, then retry setup.")
     raise RuntimeError("Timed out waiting for " + names[0])
+
+
+def connect(start):
+    button = wait_for(["Start new voice chat"], 5, True)[1]
+    check_app()
+    if not 0 <= now() - start < 35:
+        raise RuntimeError("Voice request expired.")
+    connected.clear()
+    press(button)
+    ready = Readiness()
+    deadline = min(now() + 15, start + 45)
+    while now() < deadline:
+        check_app()
+        items = controls()
+        if ready.ready(items, connected.is_set(), app.pid):
+            check_app()
+            if now() >= deadline:
+                break
+            return
+        time.sleep(0.09)
+    raise RuntimeError(
+        f"Voice timeout (session={connected.is_set()}, mic={'Mute microphone' in items}, stop={'Stop voice chat' in items})"
+    )
+
+
+def set_muted(mute):
+    before, after = ("Mute microphone", "Unmute microphone")
+    if not mute:
+        before, after = after, before
+    name, button = wait_for([after, before], 2, True)
+    if name == before:
+        check_app()
+        press(button)
+        wait_for([after], 3, True)
+    check_app()
 
 
 def press(button):
@@ -237,80 +252,105 @@ def prepare():
     wait_for(["project picker"], 8)
 
 
-def call():
-    threading.Thread(target=track, daemon=True).start()
+class Startup:
+    start = None
+    project = None
+    retried = False
+
+    def retry(self):
+        if (
+            self.start is None
+            or self.retried
+            or stop.exists()
+            or now() - self.start >= 25
+        ):
+            return False
+        self.retried = True
+        return True
+
+
+def call(pending):
     destinations = Projects(root, run, controls, press)
     prepare()
-    while app.poll() is None:
+    while True:
         destinations.select()
-        mark("warm")
-        while True:
-            if app.poll() is not None:
-                raise RuntimeError("ChatGPT exited.")
-            if stop.exists():
-                stop.unlink(missing_ok=True)
-            if destinations.poll():
-                request.unlink(missing_ok=True)
-                continue
-            start = take()
-            if start is not None:
-                break
-            time.sleep(0.04)
-        if not destinations.ready():
-            publish("warm", "Choose a Voice project in the island.")
-            continue
-        connected.clear()
-        mark("connecting", start)
-        notify("Connecting… Wait for Listening.")
-        try:
-            press(wait_for(["Start new voice chat"], 5)[1])
-            wait_for(["Mute microphone"], 35, True)
-        except Finished:
-            notify("Startup cancelled")
-            raise
+        # No voice action has been sent to this replacement instance yet.
+        # A cancelled retry can leave it preloaded for the next call.
+        if pending.start is not None and stop.exists():
+            pending.start = None
+            mark("ended")
+        if pending.start is None:
+            mark("warm")
+            health = now() + 30
+            failures = 0
+            while True:
+                check_app(False)
+                if destinations.poll():
+                    with commands.locked():
+                        if not commands.project.exists():
+                            commands.selecting.unlink(missing_ok=True)
+                    continue
+                start = commands.take("0")
+                if start is not None:
+                    if not destinations.valid:
+                        mark("warm", detail="Choose a Voice project in the island.")
+                        continue
+                    pending.start = start
+                    pending.project = destinations.selected
+                    pending.retried = False
+                    mark("connecting", start)
+                    break
+                if now() >= health:
+                    failures = (
+                        0 if "Start new voice chat" in controls() else failures + 1
+                    )
+                    if failures >= 3:
+                        raise RuntimeError("Idle ChatGPT controls disappeared.")
+                    health = now() + (3 if failures else 30)
+                time.sleep(0.05)
+        check_app()
+        if not destinations.ready() or destinations.selected != pending.project:
+            raise RuntimeError("Voice project changed or unavailable.")
+        connect(pending.start)
+        start, pending.start = pending.start, None
         listening(start)
         expiry = None
-        check = time.monotonic() + 0.75
+        check = now() + 0.75
         missed = 0
         while not stop.exists() and app.poll() is None:
-            if expiry is not None and time.monotonic() >= expiry:
+            if expiry is not None and now() >= expiry:
                 break
-            t = take()
+            t = commands.take("1" if expiry is None else "2")
             if t is not None:
-                items = controls()
+                set_muted(expiry is None)
                 if expiry is None:
-                    press(items.get("Mute microphone"))
-                    wait_for(["Unmute microphone"], 2)
-                    expiry = time.monotonic() + STANDBY
+                    expiry = now() + STANDBY
                     mark("standby", t)
-                    notify("Standby")
                 else:
-                    press(items.get("Unmute microphone"))
-                    wait_for(["Mute microphone"], 2)
                     expiry = None
                     listening(t)
-                check = time.monotonic() + 0.75
-            if time.monotonic() >= check:
+                check = now() + 0.75
+            if now() >= check:
                 items = controls()
                 if expiry is not None and "Mute microphone" in items:
                     break
                 missed = 0 if "Stop voice chat" in items else missed + 1
                 if missed >= 3:
                     break
-                check = time.monotonic() + 0.75
+                check = now() + 0.75
             time.sleep(0.015)
-        stop.unlink(missing_ok=True)
+        check_app(False)
         end = controls().get("Stop voice chat")
         if end is not None:
             press(end)
-        deadline = time.monotonic() + 4
+        deadline = now() + 4
         while True:
             items = controls()
             if "Stop voice chat" not in items and (
                 "Start voice chat" in items or "Start new voice chat" in items
             ):
                 break
-            if time.monotonic() > deadline:
+            if now() > deadline:
                 raise RuntimeError(
                     "Could not confirm hangup. Restarting the hidden app."
                 )
@@ -327,20 +367,27 @@ def shutdown():
         end = controls().get("Stop voice chat")
         if end is not None:
             end.do_action(0)
-            time.sleep(0.6)
+            time.sleep(0.3)
+    except (GLib.Error, RuntimeError):
+        pass
     finally:
         # This X server contains only the app launched here.
-        sp.run(["xdotool", "key", "ctrl+q"], stderr=sp.DEVNULL, check=False)
+        sp.run(["xdotool", "key", "ctrl+q"], stderr=sp.DEVNULL, check=False, timeout=2)
         try:
             app.wait(timeout=3)
         except sp.TimeoutExpired:
             app.terminate()
-            app.wait(timeout=5)
+            try:
+                app.wait(timeout=2)
+            except sp.TimeoutExpired:
+                app.kill()
+                app.wait(timeout=2)
 
 
-def session():
-    global app, Atspi, GLib
-    mark("loading")
+def session(pending):
+    global app, Atspi, GLib, connected
+    if pending.start is None:
+        mark("loading")
     sp.run(
         [
             "busctl",
@@ -354,6 +401,7 @@ def session():
             "true",
         ],
         check=True,
+        timeout=5,
     )
     for key in (
         "WAYLAND_DISPLAY",
@@ -381,6 +429,7 @@ def session():
         input=f"add {display} . {secrets.token_hex(16)}\n",
         text=True,
         check=True,
+        timeout=5,
     )
     server = sp.Popen(
         [
@@ -407,6 +456,7 @@ def session():
                     stdout=sp.DEVNULL,
                     stderr=sp.DEVNULL,
                     check=False,
+                    timeout=2,
                 ).returncode
                 == 0
             ):
@@ -419,6 +469,7 @@ def session():
         gi.require_version("Atspi", "2.0")
         from gi.repository import Atspi, GLib
 
+        Atspi.set_timeout(1200, 3000)
         app = sp.Popen(
             [
                 binary("chatgpt", Path.home() / ".local/bin/chatgpt"),
@@ -431,8 +482,11 @@ def session():
             stdout=sp.PIPE,
             stderr=sp.STDOUT,
         )
+        connected = threading.Event()
+        threading.Thread(target=track, args=(app, connected), daemon=True).start()
         try:
             for _ in range(100):
+                check_app(False)
                 if (
                     sp.run(
                         [
@@ -446,45 +500,71 @@ def session():
                         stdout=sp.DEVNULL,
                         stderr=sp.DEVNULL,
                         check=False,
+                        timeout=2,
                     ).returncode
                     == 0
                 ):
                     break
                 time.sleep(0.1)
-            call()
+            call(pending)
         finally:
             shutdown()
     finally:
-        mark("offline")
         server.terminate()
-        server.wait()
+        try:
+            server.wait(timeout=2)
+        except sp.TimeoutExpired:
+            server.kill()
+            server.wait(timeout=2)
         auth.unlink(missing_ok=True)
 
 
-try:
+def serve():
+    pending = Startup()
+    stalled = False
+    while True:
+        try:
+            session(pending)
+        except (DesktopNotReady, SetupRequired) as exc:
+            if isinstance(exc, DesktopNotReady) and (
+                not stalled or commands.phase() != "loading"
+            ):
+                stalled = True
+                pending = Startup()
+                continue
+            with commands.locked():
+                commands.request.unlink(missing_ok=True)
+            mark("setup", detail=str(exc))
+            return 78
+        except Finished:
+            stalled = False
+            mark("ended")
+        except Exception as exc:  # noqa: BLE001 - isolate failures of one desktop instance
+            notify(f"{type(exc).__name__}: {exc}")
+            stalled = False
+            if pending.retry():
+                publish("connecting", "Retrying")
+                continue
+            if stop.exists() and commands.phase() in (
+                "connecting",
+                "listening",
+                "standby",
+            ):
+                mark("ended")
+            elif pending.start is not None or commands.phase() in (
+                "listening",
+                "standby",
+            ):
+                mark("error", detail="Call interrupted. Start again.")
+                time.sleep(1)
+            else:
+                mark("loading")
+                time.sleep(3)
+        pending = Startup()
+
+
+if __name__ == "__main__":
     if sys.argv[1:] == ["--session"]:
-        # Never retry a cancelled call automatically. Keep the app warm.
-        while True:
-            try:
-                session()
-                break
-            except Finished:
-                stop.unlink(missing_ok=True)
-                request.unlink(missing_ok=True)
-    elif sys.argv[1:2] == ["--project"]:
-        if status.read_text() == "warm":
-            store(run / "project-request.json", sys.argv[2:])
-    else:
-        toggle()
-except Finished:
-    pass
-except SetupRequired as exc:
-    request.unlink(missing_ok=True)
-    publish("setup", str(exc))
-    notify(str(exc))
-    sys.exit(78)
-except Exception as exc:
-    request.unlink(missing_ok=True)
-    publish("error", str(exc)[:150])
-    notify(str(exc))
-    raise
+        sys.exit(serve())
+    if commands.send(sys.argv[1:]):
+        sp.run(["systemctl", "--user", "start", "--no-block", unit], check=True)
