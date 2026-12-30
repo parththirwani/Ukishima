@@ -65,8 +65,8 @@ if ! deps; then
 fi
 mkdir -p "$HOME/.local/bin" "$units" "$profile/config"
 if [[ $mode == --setup ]]; then
-    echo "Sign in to ChatGPT, finish onboarding and create a project named projects."
-    echo "Select ~/projects as its source only if you trust that folder. Quit ChatGPT with Ctrl+Q when done."
+    echo "Sign in to ChatGPT and finish onboarding. Choose a project later in the island."
+    echo "Quit the setup window with Ctrl+Q when done."
     if ask "Open the Voice desktop profile now?"; then
         systemctl --user stop "$unit" 2>/dev/null || :
         XDG_CONFIG_HOME="$profile/config" chatgpt --lang=en-US

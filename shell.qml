@@ -29,6 +29,13 @@ import "surfaces"
 ShellRoot {
     id: root
 
+    Connections {
+        target: Voice
+        function onTrustPathChanged() {
+            if (Voice.trustPath && root.openSurface !== "voice") root.toggleSurface("", "voice")
+        }
+    }
+
     property string openMon: ""
     property string openSurface: ""
     property string peekMon: ""

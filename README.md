@@ -41,7 +41,10 @@ Rerun the installer to update. An unmodified upstream checkout can move to this 
 
 1. Hover over the island and click the **wave icon** beside the clock. Select **Set up Voice** if prompted. The same setup runs from `~/.local/share/quickshell/ukishima/scripts/setup-voice.sh`.
 2. If ChatGPT is missing, setup offers the [official OpenAI Arch installer](https://developers.openai.com/codex/linux/linux-app). This installs a signed package repository and runs a **full system upgrade** with confirmation. Setup also offers the [Voice dependencies](DEPENDENCIES.md) through pacman.
-3. Sign in and complete onboarding when the visible desktop app opens. Create a local ChatGPT project named exactly `projects` and choose a source folder you trust, such as `~/projects`. ChatGPT can use that folder with your account’s existing permissions. Quit the setup window with **Ctrl+Q**. The island shows **Ready** when the hidden desktop profile has loaded.
+3. Sign in and complete onboarding when the desktop app opens. Quit the setup window with **Ctrl+Q**. The island shows **Ready** when the hidden desktop profile has loaded.
+4. In the Voice panel, open **Project for new chats**. Search by project name or local folder path, choose **No project**, or use **Choose a new folder…** to create a ChatGPT project from a folder. Review the exact path if ChatGPT asks for trust. Trust lets ChatGPT read, edit and execute files there. Pick only folders you trust.
+
+Voice starts with the desktop app’s current selection. Each machine remembers its own choice. End the call before changing projects. A renamed, missing or duplicate project must be reselected or renamed before calling. Folder paths are optional display hints from local ChatGPT metadata. Selection uses the desktop app’s project picker.
 
 | Action | Default shortcut |
 | --- | --- |
@@ -50,7 +53,7 @@ Rerun the installer to update. An unmodified upstream checkout can move to this 
 
 Open **Keyboard shortcuts** in the Voice panel to assign each action separately. Setup replaces Omarchy’s Calendar shortcut on Super + Shift + C. Other occupied defaults get an extra modifier when available. Check the panel for the actual keys. The installer backs up `~/.config/hypr/bindings.lua` or `bindings.conf` before adding its include.
 
-The desktop app preloads on a private local display at login. A fresh call needs time to connect. Wait for **Listening**. The waveform shows local input on the default PipeWire microphone. Muting keeps the call connected for up to five minutes and may use Voice quota or keep Bluetooth audio in call mode. Hang up to release the mic immediately. Resuming keeps the same conversation. After hangup the next call starts a new chat in `projects`.
+The desktop app preloads on a private local display at login. A fresh call needs time to connect. Wait for **Listening**. The waveform shows local input on the default PipeWire microphone. Muting keeps the call connected for up to five minutes and may use Voice quota or keep Bluetooth audio in call mode. Hang up to release the mic immediately. Resuming keeps the same conversation. After hangup the next call starts a new chat in the selected destination.
 
 Voice requires the Linux ChatGPT desktop app with Voice enabled, an active AT-SPI session and a current Quickshell build for live peaks. It uses English accessibility labels and the desktop app’s session-start event. These can change between preview releases. No browser, API key, headset-specific driver or copied sign-in data is needed.
 

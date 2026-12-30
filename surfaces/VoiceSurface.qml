@@ -8,6 +8,17 @@ PillSurface {
     mTop: 15; mLeft: 19; mRight: 19; mBottom: 15
     implicitHeight: body.implicitHeight
     property bool shortcutsOpen: false
+    property bool picking: false
+    function selectProject(name) {
+        if (Voice.selecting) return
+        Voice.project(["select",name])
+        picking = false
+    }
+    Connections {
+        target: Voice
+        function onBusyChanged() { if (Voice.busy) panel.picking=false }
+        function onTrustPathChanged() { if (Voice.trustPath) panel.picking=false }
+    }
     property int editing: -1
     property var modifiers: []
     property string letter: ""
@@ -16,6 +27,7 @@ PillSurface {
     readonly property string primary: Voice.needsSetup && !Voice.busy ? "Set up Voice" : Voice.connecting ? "Cancel" : Voice.paused ? "Resume" : Voice.live ? "Mute" : "Start call"
     onOpenChanged: {
         editing = -1
+        picking = false
         shortcutsOpen = false
         if (open) Voice.configure([])
     }
@@ -102,13 +114,146 @@ PillSurface {
                 x: 27*panel.s; height: parent.height; text: "ChatGPT Voice"
                 font.pixelSize: 15*panel.s; font.weight: Font.DemiBold
             }
-            Label {
-                anchors.right: close.left; anchors.rightMargin: 12*panel.s
-                height: parent.height; text: "projects"; color: Theme.iconDim; font.pixelSize: 12*panel.s
-            }
             IconChip { id: close; s: panel.s; glyph: "close"; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; onClicked: panel.requestClose() }
         }
         Rectangle {
+            id: destination
+            width: parent.width; height: 46*panel.s; radius: 12*panel.s
+            color: Qt.alpha(Theme.cream, choose.containsMouse ? .10 : .045)
+            border.color: panel.picking ? Qt.alpha(Theme.accent,.5) : Theme.hairSoft
+            Column {
+                x: 12*panel.s; width: parent.width-46*panel.s
+                anchors.verticalCenter: parent.verticalCenter; spacing: 2*panel.s
+                Label {
+                    width: parent.width; text: Voice.busy ? "Current project" : "Project for new chats"
+                    font.pixelSize: 10*panel.s; color: Theme.subtle
+                }
+                Label {
+                    width: parent.width; textFormat: Text.PlainText
+                    text: Voice.selecting ? "Updating…" : Voice.destination.valid ? Voice.destination.selected || "No project" : "Choose a project"
+                    font.weight: Font.DemiBold
+                }
+            }
+            GlyphIcon {
+                anchors.right: parent.right; anchors.rightMargin: 12*panel.s; anchors.verticalCenter: parent.verticalCenter
+                width: 15*panel.s; height: width; name: "chevron-down"; color: Theme.iconDim
+                visible: !Voice.busy
+                rotation: panel.picking ? 180 : 0
+                Behavior on rotation { NumberAnimation { duration: Motion.fast } }
+            }
+            MouseArea {
+                id: choose; anchors.fill: parent; hoverEnabled: true
+                enabled: Voice.phase==="warm" && !Voice.destination.pending
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    panel.picking = !panel.picking
+                    panel.editing = -1
+                    panel.shortcutsOpen = false
+                    if (panel.picking) {
+                        filter.clear()
+                        filter.forceActiveFocus()
+                        Voice.project(["refresh"])
+                    }
+                }
+            }
+        }
+        Column {
+            visible: panel.picking && !Voice.destination.pending
+            width: parent.width; spacing: 7*panel.s
+            Rectangle {
+                width: parent.width; height: 31*panel.s; radius: 9*panel.s
+                color: Theme.frameBg
+                border.color: filter.activeFocus ? Qt.alpha(Theme.accent,.45) : Theme.hair
+                TextInput {
+                    id: filter
+                    anchors.fill: parent; anchors.leftMargin: 10*panel.s; anchors.rightMargin: 10*panel.s
+                    verticalAlignment: TextInput.AlignVCenter
+                    font.family: Theme.font; font.pixelSize: 12*panel.s; color: Theme.cream
+                    clip: true
+                    Keys.onEscapePressed: panel.picking = false
+                    Keys.onReturnPressed: if (choices.count===1 && !choices.model[0].duplicate) panel.selectProject(choices.model[0].name)
+                    Label {
+                        anchors.fill: parent; text: "Search projects or folders"; visible: !filter.text
+                        color: Theme.dim; font.pixelSize: 12*panel.s
+                    }
+                }
+            }
+            ListView {
+                id: choices
+                width: parent.width; height: Math.min(5,Math.max(1,count))*41*panel.s
+                clip: true; boundsBehavior: Flickable.StopAtBounds
+                model: (Voice.destination.items || []).filter(p => (p.name || "No project").concat(" ",p.paths.join(" ")).toLowerCase().includes(filter.text.trim().toLowerCase()))
+                onModelChanged: positionViewAtBeginning()
+                Label { visible: choices.count===0; anchors.centerIn: parent; text: "No matching projects"; color: Theme.subtle }
+                delegate: Rectangle {
+                    id: option
+                    required property var modelData
+                    width: choices.width; height: 41*panel.s; radius: 9*panel.s
+                    readonly property bool chosen: Voice.destination.valid && modelData.name===Voice.destination.selected
+                    color: chosen ? Qt.alpha(Theme.accent,.12) : optionArea.containsMouse ? Theme.frameBg : "transparent"
+                    Column {
+                        x: 10*panel.s; width: parent.width-43*panel.s; spacing: 2*panel.s
+                        anchors.verticalCenter: parent.verticalCenter
+                        Label {
+                            width: parent.width; text: option.modelData.name || "No project"
+                            textFormat: Text.PlainText; color: option.chosen ? Theme.accent : Theme.cream
+                        }
+                        Label {
+                            width: parent.width; color: Theme.subtle; font.pixelSize: 10*panel.s
+                            textFormat: Text.PlainText; elide: Text.ElideMiddle
+                            text: option.modelData.duplicate ? "Rename duplicate projects in ChatGPT" : !option.modelData.name ? "Start outside a project" : option.modelData.paths.length ? option.modelData.paths.join("  ·  ").replace(Voice.home+"/","~/") : "ChatGPT project"
+                        }
+                    }
+                    GlyphIcon {
+                        visible: option.chosen; anchors.right: parent.right; anchors.rightMargin: 11*panel.s
+                        anchors.verticalCenter: parent.verticalCenter; width: 15*panel.s; height: width
+                        name: "check"; color: Theme.accent
+                    }
+                    MouseArea {
+                        id: optionArea; anchors.fill: parent; hoverEnabled: true; enabled: !Voice.selecting && !option.modelData.duplicate
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: panel.selectProject(option.modelData.name)
+                    }
+                }
+                Rectangle {
+                    visible: choices.count>5; parent: choices
+                    width: 3*panel.s; radius: width/2; x: choices.width-width
+                    height: choices.height*choices.visibleArea.heightRatio
+                    y: choices.height*choices.visibleArea.yPosition
+                    color: Theme.hair
+                }
+            }
+            Action {
+                enabled: !Voice.selecting
+                width: parent.width; label: "Choose a new folder…"; icon: "plus"; ink: Theme.accent
+                onClicked: { panel.requestClose(); Voice.project(["browse"]) }
+            }
+        }
+        Column {
+            visible: !!Voice.destination.message && !Voice.busy
+            width: parent.width; spacing: 8*panel.s
+            Label {
+                visible: !!Voice.trustPath; text: "Trust this folder?"; font.weight: Font.DemiBold
+            }
+            Label {
+                visible: !!Voice.trustPath; width: parent.width; textFormat: Text.PlainText
+                text: Voice.trustPath; wrapMode: Text.WrapAnywhere; elide: Text.ElideNone; color: Theme.accent
+            }
+            Label {
+                width: parent.width; font.pixelSize: 12*panel.s; color: Theme.subtle
+                text: Voice.destination.message || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; elide: Text.ElideNone
+            }
+            Row {
+                visible: !!Voice.destination.pending; spacing: 8*panel.s
+                Action { width: 150*panel.s; label: "Cancel"; onClicked: Voice.project(["cancel"]) }
+                Action {
+                    visible: !!Voice.trustPath; width: 160*panel.s; label: "Trust folder"; ink: Theme.accent
+                    onClicked: Voice.project(["trust",Voice.trustPath])
+                }
+            }
+        }
+        Rectangle {
+            visible: !panel.picking && !Voice.destination.pending
             width: parent.width; height: 74*panel.s; radius: 17*panel.s
             color: Qt.alpha(Voice.busy ? Voice.tint : Theme.cream, .06)
             border.width: 1; border.color: Voice.busy ? Qt.alpha(Voice.tint,.16) : Theme.hairSoft
@@ -128,9 +273,11 @@ PillSurface {
             }
         }
         Row {
+            visible: !panel.picking && !Voice.destination.pending
             width: parent.width; spacing: 8*panel.s
             Action {
                 width: hang.visible ? (parent.width-parent.spacing)/2 : parent.width
+                enabled: Voice.needsSetup || Voice.busy || (!Voice.selecting && Voice.phase==="warm" && Voice.destination.valid===true)
                 label: panel.primary
                 icon: Voice.connecting ? "close" : Voice.live ? "mic-off" : "mic"
                 base: Voice.busy ? Qt.alpha(Voice.tint,.16) : Theme.accent
@@ -158,7 +305,7 @@ PillSurface {
             MouseArea {
                 id: reveal; anchors.fill: parent; anchors.margins: -5*panel.s; hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: { panel.editing=-1; panel.shortcutsOpen=!panel.shortcutsOpen }
+                onClicked: { panel.editing=-1; panel.picking=false; panel.shortcutsOpen=!panel.shortcutsOpen }
             }
         }
         Column {

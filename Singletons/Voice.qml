@@ -8,6 +8,34 @@ Singleton {
     id: root
     readonly property string home: Quickshell.env("HOME")
     property bool installed: false
+    property var destination: ({items:[],valid:false,pending:false})
+    readonly property string trustPath: destination.trust || ""
+    property bool selecting: false
+    function project(args) {
+        if (phase!=="warm" || selecting) return
+        selecting = true
+        projectProcess.command = [home+"/.local/bin/ukishima-voice","--project"].concat(args)
+        projectProcess.running = true
+        projectTimeout.restart()
+    }
+    Process {
+        id: projectProcess
+        onExited: code => { if (code !== 0) root.selecting=false }
+    }
+    Timer { id: projectTimeout; interval: 10000; onTriggered: root.selecting=false }
+
+    FileView {
+        id: choicesFile
+        path: Quickshell.env("XDG_RUNTIME_DIR") + "/chatgpt-voice/destinations.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            root.destination = JSON.parse(text())
+            root.selecting = false
+            projectTimeout.stop()
+        }
+    }
     readonly property bool needsSetup: !installed || phase === "setup" || phase === "error" || phase === "offline"
     property var event: ({state:"offline"})
     readonly property string phase: event.state
@@ -81,7 +109,7 @@ Singleton {
             const next = JSON.parse(file.text())
             root.now = Date.now()/1000
             if (next.state === "setup") root.error = next.detail
-            if (next.state === "warm") root.error = ""
+            if (next.state === "warm") { root.error = ""; choicesFile.reload() }
             if (next.state === "error") {
                 root.error = next.detail
                 problem.restart()

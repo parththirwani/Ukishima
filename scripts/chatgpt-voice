@@ -12,6 +12,8 @@ import threading
 import time
 from pathlib import Path
 
+from voice_projects import NO_PROJECT, Projects, project_name, store
+
 root = Path.home() / ".local/share/chatgpt-voice"
 run = Path(os.environ["XDG_RUNTIME_DIR"]) / "chatgpt-voice"
 run.mkdir(mode=0o700, exist_ok=True)
@@ -137,18 +139,42 @@ def read_controls():
     while ctx.pending():
         ctx.iteration(False)
 
-    def walk(node):
+    options = {}
+
+    def walk(node, project_list=False, trust=False):
         if node is None:
             return
         role = node.get_role_name()
-        if role == "list item" and node.get_name() == "projects":
-            yield "projects option", node
+        if role == "list box" and node.get_name() == "Suggestions":
+            project_list = True
+        if role == "dialog" and node.get_name() in (
+            "Create project",
+            "Trust this folder?",
+        ):
+            yield "project dialog", node
+            trust = node.get_name() == "Trust this folder?"
+        if role == "static" and trust and node.get_name().startswith("/"):
+            yield "trust path", node.get_name()
+        if role == "entry" and node.get_name() == "Project name":
+            yield "Project name", node
+        if role == "list item" and project_list:
+            name = project_name(node)
+            if name == NO_PROJECT:
+                yield "no project", node
+            elif name == "New project":
+                yield "new project", node
+            elif name:
+                options.setdefault(name, []).append(node)
         elif role in ("button", "toggle button", "push button"):
-            name = node.get_name()
-            if name and name.startswith("Change project: "):
+            name = node.get_name() or ""
+            if name.startswith("Change project: ") or name == "Choose project":
                 yield "project picker", node
-                if name == "Change project: projects":
-                    yield "projects selected", node
+            if name.startswith("Remove "):
+                yield "source folder", name[len("Remove ") :]
+            if name.startswith("Change marker for "):
+                yield "project title", name[len("Change marker for ") :]
+            if name in ("Create project", "Add", "Cancel", "Trust folder"):
+                yield name, node
             if name in (
                 "New chat",
                 "Start new voice chat",
@@ -160,11 +186,20 @@ def read_controls():
                 yield name, node
         elif role not in ("static", "paragraph", "link", "menu bar", "entry"):
             for child in node:
-                yield from walk(child)
+                yield from walk(child, project_list, trust)
 
     for a in Atspi.get_desktop(0):
         if a is not None and a.get_process_id() == app.pid:
-            return dict(walk(a))
+            items = dict(walk(a))
+            if "project dialog" in items and "source folder" not in items:
+                items["chooser open"] = any(
+                    win and win.get_name() == "Select Project Root"
+                    for portal in Atspi.get_desktop(0)
+                    if portal and "portal" in (portal.get_name() or "").lower()
+                    for win in portal
+                )
+            items["options"] = options
+            return items
     return {}
 
 
@@ -184,12 +219,8 @@ def wait_for(names, seconds, starting=False):
         "New chat",
         "Start new voice chat",
         "project picker",
-        "projects option",
-        "projects selected",
     ):
-        raise SetupRequired(
-            "Open ChatGPT, sign in and create the projects project. Then retry setup."
-        )
+        raise SetupRequired("Open ChatGPT and complete sign-in, then retry setup.")
     raise RuntimeError("Timed out waiting for " + names[0])
 
 
@@ -203,39 +234,36 @@ def prepare():
     if name == "New chat":
         press(button)
         _, button = wait_for(["Start new voice chat"], 15)
-    return project_button()
-
-
-def project_button():
-    _, picker = wait_for(["project picker"], 5)
-    if picker.get_name() != "Change project: projects":
-        press(picker)
-        _, option = wait_for(["projects option"], 5)
-        press(option)
-        wait_for(["projects selected"], 5)
-    _, button = wait_for(["Start new voice chat"], 5)
-    return button
+    wait_for(["project picker"], 8)
 
 
 def call():
     threading.Thread(target=track, daemon=True).start()
+    destinations = Projects(root, run, controls, press)
     prepare()
     while app.poll() is None:
+        destinations.select()
         mark("warm")
         while True:
             if app.poll() is not None:
                 raise RuntimeError("ChatGPT exited.")
             if stop.exists():
                 stop.unlink(missing_ok=True)
+            if destinations.poll():
+                request.unlink(missing_ok=True)
+                continue
             start = take()
             if start is not None:
                 break
             time.sleep(0.04)
+        if not destinations.ready():
+            publish("warm", "Choose a Voice project in the island.")
+            continue
         connected.clear()
         mark("connecting", start)
         notify("Connecting… Wait for Listening.")
         try:
-            press(project_button())
+            press(wait_for(["Start new voice chat"], 5)[1])
             wait_for(["Mute microphone"], 35, True)
         except Finished:
             notify("Startup cancelled")
@@ -443,6 +471,9 @@ try:
             except Finished:
                 stop.unlink(missing_ok=True)
                 request.unlink(missing_ok=True)
+    elif sys.argv[1:2] == ["--project"]:
+        if status.read_text() == "warm":
+            store(run / "project-request.json", sys.argv[2:])
     else:
         toggle()
 except Finished:
